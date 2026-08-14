@@ -31,6 +31,7 @@ const PiAiConfig = Schema.object({
       name: Schema.string(),
       contextWindow: Schema.number(),
       maxTokens: Schema.number(),
+      input: Schema.array(Schema.union(['text', 'image'])),
     })),
     reasoning: Schema.union(['off', 'high']),
   })),
@@ -383,6 +384,44 @@ describe('model list editing', () => {
       .toContainEqual({ op: 'unset', path: ['providers', 'openai', 'models'] })
   })
 
+  it('round-trips inherited, text-only, and image-capable model input declarations', async () => {
+    const { mutate } = await mountSection({
+      providers: {
+        openai: {
+          models: [
+            { id: 'inherited' },
+            { id: 'empty', input: [] },
+            { id: 'text', input: ['text'] },
+            { id: 'vision', input: ['text', 'image'] },
+          ],
+        },
+      },
+    })
+    openEditor('openai')
+
+    for (const index of [1, 2, 3, 4]) expandModel(index)
+    const input = (index: number): HTMLSelectElement =>
+      screen.getByLabelText<HTMLSelectElement>(`${en.modelInput} ${index}`)
+    expect(input(1).value).toBe('inherit')
+    expect(input(2).value).toBe('inherit')
+    expect(input(3).value).toBe('text')
+    expect(input(4).value).toBe('text-image')
+
+    fireEvent.change(input(1), { target: { value: 'text-image' } })
+    fireEvent.change(input(2), { target: { value: 'text' } })
+    fireEvent.change(input(3), { target: { value: 'inherit' } })
+    fireEvent.change(input(4), { target: { value: 'text' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+      { id: 'inherited', input: ['text', 'image'] },
+      { id: 'empty', input: ['text'] },
+      { id: 'text' },
+      { id: 'vision', input: ['text'] },
+    ])
+  })
+
 })
 
 describe('capacity spellings', () => {
@@ -555,13 +594,13 @@ describe('endpoint interrogation', () => {
     })
   })
 
-  it('folds a row\u2019s capacities away until they are asked for', async () => {
+  it('folds a row\u2019s secondary settings away until they are asked for', async () => {
     await mountSection({
       providers: { openai: { baseURL: 'https://proxy.example/v1', models: [{ id: 'only' }] } },
     })
     openEditor('openai')
 
-    // The row shows what identifies a model; capacities are the exception.
+    // The row shows what identifies a model; its secondary settings stay folded.
     expect(screen.queryByLabelText(`${en.modelContextWindow} 1`)).toBeNull()
     expandModel(1)
     expect(screen.getByLabelText(`${en.modelContextWindow} 1`)).toBeTruthy()

@@ -116,6 +116,23 @@ function IconTrash(): ReactNode {
 /** The two token counts edited as K/M-suffixed text behind a row's disclosure. */
 type CapacityField = 'contextWindow' | 'maxTokens'
 
+/** The model-level input declarations the curated editor can write. */
+const MODEL_INPUTS = {
+  inherit: undefined,
+  text: ['text'],
+  'text-image': ['text', 'image'],
+} as const
+
+type ModelInputMode = keyof typeof MODEL_INPUTS
+
+/** Project one stored declaration into the curated choices without mutating it. */
+function modelInputMode(model: ModelDraft): ModelInputMode {
+  const input = model['input']
+  if (!Array.isArray(input)) return 'inherit'
+  if (input.includes('image')) return 'text-image'
+  return input.includes('text') ? 'text' : 'inherit'
+}
+
 /**
  * What an empty capacity field is worth, shown as its placeholder so a row left
  * blank does not read as a model with no capacity at all.
@@ -164,8 +181,8 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [candidates, setCandidates] = useState<readonly DiscoveredModelView[] | undefined>(undefined)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
-  // Rows carry an id and a name; capacities are the exception, so they stay
-  // folded until asked for rather than crowding every row with four inputs.
+  // Rows carry an id and a name; input declaration and capacities stay folded
+  // until asked for rather than crowding every row with secondary fields.
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
   // Capacities are edited as text, so a field's keystrokes are held here rather
   // than re-derived from the parsed count on every change — that would rewrite
@@ -210,7 +227,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const patch = (index: number, next: Record<string, string | number | undefined>): void => {
+  const patch = (index: number, next: Record<string, unknown>): void => {
     onChange(models.map((model, at) => {
       if (at !== index) return model
       // Rebuilt rather than spread over: an emptied optional field has to leave
@@ -391,6 +408,22 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           {expanded.has(index)
             ? (
               <div className={styles['modelAdvanced']}>
+                <label className={styles['modelField']}>
+                  <span className={styles['modelFieldLabel']}>{t('modelInput')}</span>
+                  <select
+                    className={`${styles['input']} ${styles['selectInput']}`}
+                    value={modelInputMode(model)}
+                    aria-label={`${t('modelInput')} ${index + 1}`}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      patch(index, { input: MODEL_INPUTS[event.target.value as ModelInputMode] })
+                    }}
+                  >
+                    <option value="inherit">{t('modelInputInherit')}</option>
+                    <option value="text">{t('modelInputText')}</option>
+                    <option value="text-image">{t('modelInputTextImage')}</option>
+                  </select>
+                </label>
                 <label className={styles['modelField']}>
                   <span className={styles['modelFieldLabel']}>{t('modelContextWindow')}</span>
                   <input
